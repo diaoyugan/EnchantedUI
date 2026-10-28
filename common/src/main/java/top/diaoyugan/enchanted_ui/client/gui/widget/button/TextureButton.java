@@ -1,10 +1,10 @@
 package top.diaoyugan.enchanted_ui.client.gui.widget.button;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
-import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import top.diaoyugan.enchanted_ui.client.gui.render.sprite.WidgetState;
@@ -45,7 +45,7 @@ public class TextureButton extends Button {
         SpriteData sprite = enhancedSprites.get(this.active, this.isHoveredOrFocused());
 
         guiGraphics.blit(
-                RenderPipelines.GUI_TEXTURED,
+                GuiPipeline.TEXTURED,
                 sprite.texture(),
                 this.getX(),
                 this.getY(),

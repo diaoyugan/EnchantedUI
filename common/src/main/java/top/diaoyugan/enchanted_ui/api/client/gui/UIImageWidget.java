@@ -1,9 +1,9 @@
 package top.diaoyugan.enchanted_ui.api.client.gui;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
-import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
@@ -80,7 +80,7 @@ public final class UIImageWidget extends AbstractWidget {
             return;
         }
         if (guiSprite) {
-            g.blitSprite(RenderPipelines.GUI_TEXTURED, id, getX(), getY(), width, height, (float) clamp01(opacity.getAsDouble()));
+            g.blitSprite(GuiPipeline.TEXTURED, id, getX(), getY(), width, height, (float) clamp01(opacity.getAsDouble()));
             return;
         }
         int drawX=getX(), drawY=getY(), drawW=width, drawH=height;
@@ -95,7 +95,7 @@ public final class UIImageWidget extends AbstractWidget {
         }
         int alpha = (int) Math.round(clamp01(opacity.getAsDouble()) * 255.0);
         int color = (alpha << 24) | 0x00FFFFFF;
-        g.blit(RenderPipelines.GUI_TEXTURED, id, drawX, drawY, u, v, drawW, drawH,
+        g.blit(GuiPipeline.TEXTURED, id, drawX, drawY, u, v, drawW, drawH,
                 Math.round(sourceW), Math.round(sourceH), textureWidth, textureHeight, color);
     }
 
@@ -105,7 +105,7 @@ public final class UIImageWidget extends AbstractWidget {
         int x = getX() + (width - size) / 2;
         int y = getY() + (height - size) / 2;
         g.blit(
-                RenderPipelines.GUI_TEXTURED,
+                GuiPipeline.TEXTURED,
                 fallbackIcon.texture(),
                 x,
                 y,
