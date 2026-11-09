@@ -51,7 +51,7 @@ public class IconButton extends Button.Plain {
             super.extractContents(g);
         } else {
             var colors = UIThemes.current().colors();
-            int color = selected.getAsBoolean() ? colors.accent() : isHoveredOrFocused() ? colors.surfaceHovered() : colors.surface();
+            int color = selected.getAsBoolean() ? colors.accent() : isHighlighted() ? colors.surfaceHovered() : colors.surface();
             int radius = Math.min(width, height) / 2;
             for (int row = -radius; row < radius; row++) {
                 int half = (int)Math.sqrt(Math.max(0, radius * radius - row * row));
@@ -64,7 +64,7 @@ public class IconButton extends Button.Plain {
         for (ConditionalIcon conditional : conditionalIcons) {
             if (conditional.condition().getAsBoolean()) { activeSprites = conditional.sprites(); break; }
         }
-        SpriteData sprite = activeSprites.get(this.active, this.isHoveredOrFocused());
+        SpriteData sprite = activeSprites.get(this.active, this.isHighlighted());
 
         int iconX = this.getX() + (this.width - iconSize) / 2;
         int iconY = this.getY() + (this.height - iconSize) / 2;

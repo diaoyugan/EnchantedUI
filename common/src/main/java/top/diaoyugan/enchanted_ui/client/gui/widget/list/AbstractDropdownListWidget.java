@@ -81,7 +81,7 @@ abstract class AbstractDropdownListWidget extends AbstractWidget implements Over
         int width = getWidth();
         int height = getHeight();
 
-        int backgroundColor = !active ? 0xFF252525 : isHoveredOrFocused() ? 0xFF555555 : 0xFF333333;
+        int backgroundColor = !active ? 0xFF252525 : isHighlighted() ? 0xFF555555 : 0xFF333333;
         int textColor = active ? 0xFFFFFFFF : 0xFF777777;
         guiGraphics.fill(x, y, x + width, y + height, backgroundColor);
         drawScrollingHeader(guiGraphics, x + 6, x + width - 16, y + 6, textColor);

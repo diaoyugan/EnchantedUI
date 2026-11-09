@@ -42,7 +42,7 @@ public class TextureButton extends Button {
     @Override
     public void extractContents(GuiGraphicsExtractor guiGraphics) {
 
-        SpriteData sprite = enhancedSprites.get(this.active, this.isHoveredOrFocused());
+        SpriteData sprite = enhancedSprites.get(this.active, this.isHighlighted());
 
         guiGraphics.blit(
                 GuiPipeline.TEXTURED,

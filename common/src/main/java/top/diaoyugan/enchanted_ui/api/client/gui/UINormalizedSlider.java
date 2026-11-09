@@ -25,7 +25,7 @@ public class UINormalizedSlider extends AbstractWidget {
     @Override protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
         int center=getY()+height/2;g.fill(getX(),center-1,getX()+width,center+2,theme.colors().border());
         int filled=(int)Math.round(width*clamp(value.getAsDouble()));g.fill(getX(),center-1,getX()+filled,center+2,theme.colors().accent());
-        g.fill(getX()+filled-2,center-3,getX()+filled+3,center+4,isHoveredOrFocused()?theme.colors().text():theme.colors().textMuted());
+        g.fill(getX()+filled-2,center-3,getX()+filled+3,center+4,isHighlighted()?theme.colors().text():theme.colors().textMuted());
     }
     @Override public void onClick(MouseButtonEvent event,boolean doubleClick){set(event.x());}
     @Override protected void onDrag(MouseButtonEvent event,double dragX,double dragY){set(event.x());}

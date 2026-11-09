@@ -47,7 +47,7 @@ public class ScrollBarWidget extends AbstractWidget {
         int thumbY = getThumbY(thumbHeight);
 
         guiGraphics.fill(x, y, x + width, y + height, 0x66333333);
-        guiGraphics.fill(x, thumbY, x + width, thumbY + thumbHeight, isHoveredOrFocused() ? 0xFFAAAAAA : 0xFF888888);
+        guiGraphics.fill(x, thumbY, x + width, thumbY + thumbHeight, isHighlighted() ? 0xFFAAAAAA : 0xFF888888);
     }
 
     @Override
