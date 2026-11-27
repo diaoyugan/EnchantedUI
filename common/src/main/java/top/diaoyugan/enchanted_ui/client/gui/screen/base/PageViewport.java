@@ -36,6 +36,7 @@ final class PageViewport {
     private final int baseMaxScroll;
 
     private int scrollOffset;
+    private AbstractWidget pressedWidget;
 
     PageViewport(
             List<AbstractWidget> widgets,
@@ -86,14 +87,14 @@ final class PageViewport {
         refreshWidgetStates();
     }
 
-    void attach(Consumer<AbstractWidget> addWidget, Consumer<AbstractWidget> addRenderableWidget) {
+    void attach(Consumer<AbstractWidget> addWidget) {
         widgets.forEach(addWidget);
-        addRenderableWidget.accept(scrollBar);
     }
 
     void detach(Consumer<AbstractWidget> removeWidget) {
         widgets.forEach(removeWidget);
-        removeWidget.accept(scrollBar);
+        pressedWidget = null;
+        scrollBar.cancelDrag();
     }
 
     boolean scrollBy(double verticalAmount) {
@@ -113,7 +114,6 @@ final class PageViewport {
             maxScroll = maxScroll();
         }
         scrollBar.setVisible(maxScroll > 0);
-        scrollBar.active = maxScroll > 0;
     }
 
     void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
@@ -123,6 +123,7 @@ final class PageViewport {
                 widget.extractRenderState(graphics);
             }
         }
+        scrollBar.extractRenderState(graphics);
         graphics.disableScissor();
     }
 
@@ -137,45 +138,48 @@ final class PageViewport {
     }
 
     boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (event.isLeftMouse()) {
+            pressedWidget = null;
+            scrollBar.cancelDrag();
+        }
         if (!insideViewport(event.x(), event.y())) {
             return false;
         }
+        boolean overScrollBar = scrollBar.isMouseOver(event.x(), event.y());
         for (int i = overlays.size() - 1; i >= 0; i--) {
             OverlayRenderableWidget overlay = overlays.get(i);
             if (overlay instanceof AbstractWidget widget && widget.isVisible() && overlay.isOverlayExpanded()
+                    && (!overScrollBar || overlay.overlayContains(event.x(), event.y()))
                     && widget.mouseClicked(event, doubleClick)) {
+                if (event.isLeftMouse()) {
+                    pressedWidget = widget;
+                }
                 return true;
             }
+        }
+        if (scrollBar.mouseClicked(event, doubleClick)) {
+            pressedWidget = scrollBar;
+            return true;
         }
         return false;
     }
 
     boolean mouseReleased(MouseButtonEvent event) {
-        if (!insideViewport(event.x(), event.y())) {
+        if (!event.isLeftMouse() || pressedWidget == null) {
             return false;
         }
-        for (int i = overlays.size() - 1; i >= 0; i--) {
-            OverlayRenderableWidget overlay = overlays.get(i);
-            if (overlay instanceof AbstractWidget widget && widget.isVisible() && overlay.isOverlayExpanded()
-                    && widget.mouseReleased(event)) {
-                return true;
-            }
-        }
-        return false;
+        AbstractWidget widget = pressedWidget;
+        pressedWidget = null;
+        widget.mouseReleased(event);
+        return true;
     }
 
     boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
-        if (!insideViewport(event.x(), event.y())) {
+        if (!event.isLeftMouse() || pressedWidget == null) {
             return false;
         }
-        for (int i = overlays.size() - 1; i >= 0; i--) {
-            OverlayRenderableWidget overlay = overlays.get(i);
-            if (overlay instanceof AbstractWidget widget && widget.isVisible() && overlay.isOverlayExpanded()
-                    && widget.mouseDragged(event, dragX, dragY)) {
-                return true;
-            }
-        }
-        return false;
+        pressedWidget.mouseDragged(event, dragX, dragY);
+        return true;
     }
 
     boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {

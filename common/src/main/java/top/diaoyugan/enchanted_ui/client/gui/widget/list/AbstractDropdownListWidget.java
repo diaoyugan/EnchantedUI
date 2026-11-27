@@ -9,6 +9,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import top.diaoyugan.enchanted_ui.api.client.gui.UILocalization;
 import top.diaoyugan.enchanted_ui.client.gui.widget.overlay.OverlayRenderableWidget;
+import top.diaoyugan.enchanted_ui.client.gui.widget.scroll.ScrollBarWidget;
 
 import java.util.List;
 
@@ -16,17 +17,17 @@ abstract class AbstractDropdownListWidget extends AbstractWidget implements Over
     protected static final int HEADER_HEIGHT = 20;
     protected static final int ROW_HEIGHT = 20;
     protected static final int PANEL_PADDING = 4;
-    protected static final int SCROLLBAR_WIDTH = 6;
+    protected static final int SCROLLBAR_WIDTH = ScrollBarWidget.DEFAULT_WIDTH;
     protected static final int DEFAULT_VISIBLE_ROWS = 5;
 
     private final Component label;
     private final Component emptyText;
     private final int visibleRows;
+    private final ScrollBarWidget scrollBar;
 
     private boolean expanded;
     private int scrollIndex;
-    private boolean draggingListScrollbar;
-    private double listScrollbarDragOffset;
+    private int maxScrollIndex;
 
     protected AbstractDropdownListWidget(int x, int y, int width, Component label, int visibleRows) {
         this(x, y, width, label, visibleRows, UILocalization.frameworkText("dropdown.empty", "No entries"));
@@ -37,6 +38,8 @@ abstract class AbstractDropdownListWidget extends AbstractWidget implements Over
         this.label = label;
         this.emptyText = emptyText;
         this.visibleRows = Math.max(1, visibleRows);
+        this.scrollBar = new ScrollBarWidget(() -> this.visibleRows, () -> scrollIndex,
+                () -> maxScrollIndex, index -> scrollIndex = index, 16);
     }
 
     protected abstract List<Component> entries();
@@ -135,9 +138,9 @@ abstract class AbstractDropdownListWidget extends AbstractWidget implements Over
 
         int listTop = listTop();
         int listHeight = listHeight();
-        int listRight = right - PANEL_PADDING - (showsListScrollbar() ? SCROLLBAR_WIDTH + 2 : 0);
-        int availableWidth = listRight - left - PANEL_PADDING;
         List<Component> entryComponents = entries();
+        updateScrollBar(entryComponents.size());
+        int listRight = listRight();
 
         guiGraphics.enableScissor(left + PANEL_PADDING, listTop, listRight, listTop + listHeight);
         if (entryComponents.isEmpty()) {
@@ -157,7 +160,8 @@ abstract class AbstractDropdownListWidget extends AbstractWidget implements Over
                     break;
                 }
                 int rowTop = listTop + row * ROW_HEIGHT;
-                boolean hovered = isEntryHovered(mouseX, mouseY, rowTop);
+                boolean hovered = mouseX >= left + PANEL_PADDING && mouseX < listRight
+                        && mouseY >= rowTop && mouseY < rowTop + ROW_HEIGHT;
                 guiGraphics.fill(left + PANEL_PADDING, rowTop, listRight, rowTop + ROW_HEIGHT, hovered ? 0xAA444444 : 0xAA2A2A2A);
                 guiGraphics.text(
                         Minecraft.getInstance().font,
@@ -172,9 +176,7 @@ abstract class AbstractDropdownListWidget extends AbstractWidget implements Over
         }
         guiGraphics.disableScissor();
 
-        if (showsListScrollbar()) {
-            renderListScrollbar(guiGraphics, right - PANEL_PADDING - SCROLLBAR_WIDTH, listTop, listHeight, entryComponents.size());
-        }
+        scrollBar.extractRenderState(guiGraphics);
 
         if (footerHeight() > 0) {
             extractFooter(guiGraphics, left, footerTop(), mouseX, mouseY, partialTick);
@@ -183,42 +185,42 @@ abstract class AbstractDropdownListWidget extends AbstractWidget implements Over
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (!active) {
-            expanded = false;
-            draggingListScrollbar = false;
-            setInnerFocus(false);
+        if (!isActive()) {
+            collapse();
             return false;
+        }
+        if (event.isLeftMouse()) {
+            scrollBar.cancelDrag();
         }
         double mouseX = event.x();
         double mouseY = event.y();
         if (isHeaderHovered(mouseX, mouseY)) {
-            expanded = !expanded;
-            if (!expanded) {
-                draggingListScrollbar = false;
-                setInnerFocus(false);
+            if (expanded) {
+                collapse();
+            } else {
+                expanded = true;
             }
             playClickSound();
             return true;
         }
 
-        if (!active || !expanded) {
+        if (!expanded) {
             return false;
         }
 
         if (!overlayContains(mouseX, mouseY)) {
-            expanded = false;
-            draggingListScrollbar = false;
-            setInnerFocus(false);
+            collapse();
             return false;
         }
 
-        if (isListScrollbarHovered(mouseX, mouseY)) {
-            beginListScrollbarDrag(mouseY);
+        int entryCount = entries().size();
+        updateScrollBar(entryCount);
+        if (scrollBar.mouseClicked(event, doubleClick)) {
             return true;
         }
 
         int clickedIndex = entryIndexAt(mouseX, mouseY);
-        if (clickedIndex >= 0 && clickedIndex < entries().size()) {
+        if (clickedIndex >= 0 && clickedIndex < entryCount) {
             if (entryActionWidth() > 0 && mouseX >= actionLeft()) {
                 onEntryAction(clickedIndex);
                 playClickSound();
@@ -240,26 +242,21 @@ abstract class AbstractDropdownListWidget extends AbstractWidget implements Over
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        if (!active || !expanded) {
-            draggingListScrollbar = false;
-            return false;
-        }
-        if (draggingListScrollbar) {
-            draggingListScrollbar = false;
+        if (scrollBar.mouseReleased(event)) {
             return true;
         }
-        return mouseReleasedInFooter(event, getX(), footerTop());
+        return isActive() && expanded && mouseReleasedInFooter(event, getX(), footerTop());
     }
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
-        if (!expanded) {
-            draggingListScrollbar = false;
+        if (!isActive() || !expanded) {
+            scrollBar.cancelDrag();
             return false;
         }
-        if (draggingListScrollbar) {
-            updateScrollIndexFromMouse(event.y());
-            return true;
+        if (scrollBar.isDragging()) {
+            updateScrollBar(entries().size());
+            return scrollBar.mouseDragged(event, dragX, dragY);
         }
         return mouseDraggedInFooter(event, dragX, dragY, getX(), footerTop());
     }
@@ -269,7 +266,7 @@ abstract class AbstractDropdownListWidget extends AbstractWidget implements Over
         if (!active || !expanded || !overlayContains(mouseX, mouseY)) {
             return false;
         }
-        int maxScrollIndex = Math.max(0, entries().size() - visibleEntryCount());
+        updateScrollBar(entries().size());
         if (maxScrollIndex == 0) {
             return false;
         }
@@ -363,7 +360,7 @@ abstract class AbstractDropdownListWidget extends AbstractWidget implements Over
 
     protected void collapse() {
         expanded = false;
-        draggingListScrollbar = false;
+        scrollBar.cancelDrag();
         setInnerFocus(false);
     }
 
@@ -372,11 +369,11 @@ abstract class AbstractDropdownListWidget extends AbstractWidget implements Over
     }
 
     protected int actionLeft() {
-        return getX() + getWidth() - PANEL_PADDING - (showsListScrollbar() ? SCROLLBAR_WIDTH + 2 : 0) - entryActionWidth();
+        return listRight() - entryActionWidth();
     }
 
-    private boolean showsListScrollbar() {
-        return entries().size() > visibleEntryCount();
+    private int listRight() {
+        return getRight() - PANEL_PADDING - (scrollBar.isVisible() ? SCROLLBAR_WIDTH + 2 : 0);
     }
 
     private boolean isHeaderHovered(double mouseX, double mouseY) {
@@ -390,20 +387,11 @@ abstract class AbstractDropdownListWidget extends AbstractWidget implements Over
     private int entryIndexAt(double mouseX, double mouseY) {
         int listTop = listTop();
         int listBottom = listTop + listHeight();
-        int listRight = getRight() - PANEL_PADDING - (showsListScrollbar() ? SCROLLBAR_WIDTH + 2 : 0);
-        if (mouseX < getX() + PANEL_PADDING || mouseX >= listRight || mouseY < listTop || mouseY >= listBottom) {
+        if (mouseX < getX() + PANEL_PADDING || mouseX >= listRight() || mouseY < listTop || mouseY >= listBottom) {
             return -1;
         }
         int row = (int) ((mouseY - listTop) / ROW_HEIGHT);
-        int index = scrollIndex + row;
-        return index < entries().size() ? index : -1;
-    }
-
-    private boolean isEntryHovered(int mouseX, int mouseY, int rowTop) {
-        return mouseX >= getX() + PANEL_PADDING
-                && mouseX < getRight() - PANEL_PADDING
-                && mouseY >= rowTop
-                && mouseY < rowTop + ROW_HEIGHT;
+        return scrollIndex + row;
     }
 
     private void renderEntryAction(GuiGraphicsExtractor guiGraphics, int index, int rowTop, int listRight) {
@@ -421,67 +409,12 @@ abstract class AbstractDropdownListWidget extends AbstractWidget implements Over
         );
     }
 
-    private void renderListScrollbar(GuiGraphicsExtractor guiGraphics, int x, int y, int height, int totalEntries) {
-        int thumbHeight = listScrollbarThumbHeight(totalEntries);
-        int thumbY = listScrollbarThumbY(totalEntries, thumbHeight);
-
-        guiGraphics.fill(x, y, x + SCROLLBAR_WIDTH, y + height, 0x66333333);
-        guiGraphics.fill(x, thumbY, x + SCROLLBAR_WIDTH, thumbY + thumbHeight, 0xFF888888);
-    }
-
-    private boolean isListScrollbarHovered(double mouseX, double mouseY) {
-        int scrollbarLeft = getRight() - PANEL_PADDING - SCROLLBAR_WIDTH;
-        return showsListScrollbar()
-                && mouseX >= scrollbarLeft
-                && mouseX < scrollbarLeft + SCROLLBAR_WIDTH
-                && mouseY >= listTop()
-                && mouseY < listTop() + listHeight();
-    }
-
-    private void beginListScrollbarDrag(double mouseY) {
-        int totalEntries = entries().size();
-        int thumbHeight = listScrollbarThumbHeight(totalEntries);
-        int thumbY = listScrollbarThumbY(totalEntries, thumbHeight);
-        if (mouseY >= thumbY && mouseY < thumbY + thumbHeight) {
-            listScrollbarDragOffset = mouseY - thumbY;
-        } else {
-            listScrollbarDragOffset = thumbHeight / 2.0;
-            updateScrollIndexFromMouse(mouseY);
-        }
-        draggingListScrollbar = true;
-    }
-
-    private void updateScrollIndexFromMouse(double mouseY) {
-        int totalEntries = entries().size();
-        int maxScrollIndex = Math.max(0, totalEntries - visibleEntryCount());
-        if (maxScrollIndex == 0) {
-            scrollIndex = 0;
-            return;
-        }
-
-        int thumbHeight = listScrollbarThumbHeight(totalEntries);
-        int trackHeight = Math.max(1, listHeight() - thumbHeight);
-        double relative = (mouseY - listTop() - listScrollbarDragOffset) / trackHeight;
-        scrollIndex = (int) Math.round(clamp(relative, 0.0, 1.0) * maxScrollIndex);
-    }
-
-    private int listScrollbarThumbHeight(int totalEntries) {
-        int visibleEntries = visibleEntryCount();
-        return Math.min(
-                listHeight(),
-                Math.max(16, (int) Math.round((visibleEntries / (double) totalEntries) * listHeight()))
-        );
-    }
-
-    private int listScrollbarThumbY(int totalEntries, int thumbHeight) {
-        int trackHeight = Math.max(0, listHeight() - thumbHeight);
-        int maxScrollIndex = Math.max(1, totalEntries - visibleEntryCount());
-        double ratio = clamp(scrollIndex / (double) maxScrollIndex, 0.0, 1.0);
-        return listTop() + (int) Math.round(ratio * trackHeight);
-    }
-
-    private static double clamp(double value, double min, double max) {
-        return Math.max(min, Math.min(max, value));
+    private void updateScrollBar(int entryCount) {
+        maxScrollIndex = Math.max(0, entryCount - visibleRows);
+        scrollIndex = Math.min(scrollIndex, maxScrollIndex);
+        scrollBar.setRectangle(SCROLLBAR_WIDTH, visibleRows * ROW_HEIGHT,
+                getRight() - PANEL_PADDING - SCROLLBAR_WIDTH, listTop());
+        scrollBar.setVisible(maxScrollIndex > 0);
     }
 
     @Override

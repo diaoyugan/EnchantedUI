@@ -137,7 +137,7 @@ public class BaseTabbedScreen extends Screen {
     }
 
     public void showPage(int index) {
-        if (pageStack.show(index, this::addWidget, this::addRenderableWidget, this::removeWidget)) {
+        if (pageStack.show(index, this::addWidget, this::removeWidget)) {
             tabStrip.select(index);
         }
     }

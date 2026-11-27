@@ -51,7 +51,6 @@ final class PageStackController {
     boolean show(
             int index,
             Consumer<AbstractWidget> addWidget,
-            Consumer<AbstractWidget> addRenderableWidget,
             Consumer<AbstractWidget> removeWidget
     ) {
         if (index < 0 || index >= viewports.size()) {
@@ -64,7 +63,7 @@ final class PageStackController {
             viewports.get(currentIndex).detach(removeWidget);
         }
 
-        viewports.get(index).attach(addWidget, addRenderableWidget);
+        viewports.get(index).attach(addWidget);
         currentIndex = index;
         attached = true;
         definitions.get(index).onShow();

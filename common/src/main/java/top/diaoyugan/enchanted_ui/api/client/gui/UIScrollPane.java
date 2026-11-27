@@ -6,22 +6,27 @@ import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import top.diaoyugan.enchanted_ui.api.client.gui.theme.UITheme;
+import top.diaoyugan.enchanted_ui.api.client.gui.theme.UIThemes;
+import top.diaoyugan.enchanted_ui.client.gui.widget.scroll.ScrollBarWidget;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import top.diaoyugan.enchanted_ui.api.client.gui.theme.UIThemes;
 
 /** Clipped widget container with independent vertical scrolling. */
 public final class UIScrollPane extends AbstractWidget {
     private final List<AbstractWidget> children = new ArrayList<>();
     private final Map<AbstractWidget, Integer> originalY = new IdentityHashMap<>();
+    private final ScrollBarWidget scrollBar;
+    private AbstractWidget pressedChild;
     private int contentHeight;
     private int scroll;
 
     public UIScrollPane(int x, int y, int width, int height) {
         super(x, y, width, height, Component.empty());
+        scrollBar = new ScrollBarWidget(this::getHeight, () -> scroll, this::maxScroll, this::scrollTo, 12);
     }
 
     public UIScrollPane add(AbstractWidget child) {
@@ -47,25 +52,46 @@ public final class UIScrollPane extends AbstractWidget {
         g.enableScissor(getX(), getY(), getX() + width, getY() + height);
         for (AbstractWidget child : children) child.extractRenderState(g);
         g.disableScissor();
-        if (contentHeight > height) {
-            int thumb = Math.max(12, height * height / contentHeight);
-            int y = getY() + (height - thumb) * scroll / Math.max(1, contentHeight - height);
-            g.fill(getX() + width - 2, y, getX() + width, y + thumb, UIThemes.current().colors().textMuted());
-        }
+        updateScrollBarBounds();
+        UITheme.Colors colors = UIThemes.current().colors();
+        scrollBar.setColors(colors.border(), colors.textMuted(), colors.text());
+        scrollBar.extractRenderState(g);
     }
 
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (!isMouseOver(event.x(), event.y())) return false;
-        for (int i = children.size() - 1; i >= 0; i--) if (children.get(i).mouseClicked(event, doubleClick)) return true;
+        if (!isActive() || !areCoordinatesInRectangle(event.x(), event.y())) return false;
+        if (event.isLeftMouse()) {
+            pressedChild = null;
+            scrollBar.cancelDrag();
+            updateScrollBarBounds();
+            if (scrollBar.mouseClicked(event, doubleClick)) return true;
+        }
+        for (int i = children.size() - 1; i >= 0; i--) {
+            AbstractWidget child = children.get(i);
+            if (child.mouseClicked(event, doubleClick)) {
+                if (event.isLeftMouse()) pressedChild = child;
+                return true;
+            }
+        }
         return super.mouseClicked(event, doubleClick);
     }
     @Override public boolean mouseReleased(MouseButtonEvent event) {
-        for (AbstractWidget child : children) if (child.mouseReleased(event)) return true;
-        return false;
+        if (scrollBar.mouseReleased(event)) return true;
+        if (!event.isLeftMouse() || pressedChild == null) return false;
+        AbstractWidget child = pressedChild;
+        pressedChild = null;
+        return child.mouseReleased(event);
     }
     @Override public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
-        for (AbstractWidget child : children) if (child.mouseDragged(event, dragX, dragY)) return true;
-        return false;
+        if (!isActive()) {
+            scrollBar.cancelDrag();
+            return false;
+        }
+        if (scrollBar.isDragging()) {
+            updateScrollBarBounds();
+            return scrollBar.mouseDragged(event, dragX, dragY);
+        }
+        return event.isLeftMouse() && pressedChild != null && pressedChild.mouseDragged(event, dragX, dragY);
     }
     @Override public boolean mouseScrolled(double mouseX,double mouseY,double horizontal,double vertical) {
         if (!isMouseOver(mouseX, mouseY)) return false;
@@ -77,7 +103,14 @@ public final class UIScrollPane extends AbstractWidget {
         for (AbstractWidget child : children) if (child.isFocused() && child.keyPressed(event)) return true;
         return false;
     }
-    private int clamp(int value) { return Math.max(0, Math.min(value, Math.max(0, contentHeight - height))); }
+    private void updateScrollBarBounds() {
+        int barWidth = Math.min(width, ScrollBarWidget.DEFAULT_WIDTH);
+        scrollBar.setRectangle(barWidth, height, getRight() - barWidth, getY());
+        scrollBar.setVisible(maxScroll() > 0 && barWidth > 0 && height > 1);
+    }
+
+    private int maxScroll() { return Math.max(0, contentHeight - height); }
+    private int clamp(int value) { return Math.max(0, Math.min(value, maxScroll())); }
     private void applyScroll() { for (AbstractWidget child : children) child.setY(originalY.get(child) - scroll); }
     @Override protected void updateWidgetNarration(NarrationElementOutput output) {}
 }

@@ -12,6 +12,7 @@ import top.diaoyugan.enchanted_ui.api.client.gui.layout.UIBounds;
 import top.diaoyugan.enchanted_ui.api.client.gui.theme.UITheme;
 import top.diaoyugan.enchanted_ui.api.client.gui.theme.UIThemes;
 import top.diaoyugan.enchanted_ui.api.client.gui.animation.UIAnimation;
+import top.diaoyugan.enchanted_ui.client.gui.widget.scroll.ScrollBarWidget;
 import java.time.Duration;
 
 import java.util.ArrayList;
@@ -56,9 +57,11 @@ public final class UIVirtualList<T, K> extends AbstractWidget {
     private final UIAnimation marqueeAnimation=UIAnimation.pingPong().duration(Duration.ofSeconds(5));
     private final Supplier<T> selectedSupplier;
     private final Supplier<? extends Collection<T>> selectedItemsSupplier;
+    private final ScrollBarWidget scrollBar;
     private final Set<K> selectedKeys = new HashSet<>();
     private String query = "";
     private int scrollOffset;
+    private int scrollBarMaxScroll;
     private int focusedIndex = -1;
 
     private UIVirtualList(Builder<T, K> b) {
@@ -79,6 +82,10 @@ public final class UIVirtualList<T, K> extends AbstractWidget {
         marqueeText = b.marqueeText;
         selectedSupplier = b.selectedSupplier;
         selectedItemsSupplier = b.selectedItemsSupplier;
+        scrollBar = new ScrollBarWidget(this::getHeight, () -> scrollOffset,
+                () -> scrollBarMaxScroll, offset -> scrollOffset = offset, 12);
+        UITheme.Colors colors = theme.colors();
+        scrollBar.setColors(colors.border(), colors.textMuted(), colors.text());
     }
 
     public static <T> Builder<T, T> builder() { return new Builder<>(); }
@@ -87,6 +94,7 @@ public final class UIVirtualList<T, K> extends AbstractWidget {
     public UIVirtualList<T, K> query(String query) {
         this.query = query == null ? "" : query;
         scrollOffset = 0;
+        scrollBar.cancelDrag();
         focusedIndex = -1;
         return this;
     }
@@ -114,25 +122,26 @@ public final class UIVirtualList<T, K> extends AbstractWidget {
         int mouseY = g.mouseY();
         syncExternalSelection();
         List<T> items = visibleItems();
-        clampScroll(items.size());
+        updateScrollBar(items.size());
+        int rowRight = rowRight();
         UITheme.Colors colors = theme.colors();
         g.fill(getX(), getY(), getX() + width, getY() + height, colors.surface());
         g.outline(getX(), getY(), width, height, colors.border());
-        g.enableScissor(getX() + 1, getY() + 1, getX() + width - 1, getY() + height - 1);
+        g.enableScissor(getX() + 1, getY() + 1, rowRight, getY() + height - 1);
         int first = firstVisibleIndex();
         int pixelOffset = scrollOffset % rowHeight;
         int visibleCount = height / rowHeight + 2;
         for (int index = first; index < Math.min(items.size(), first + visibleCount); index++) {
             int y = getY() + (index - first) * rowHeight - pixelOffset;
             T item = items.get(index);
-            boolean hovered = mouseX >= getX() && mouseX < getX() + width && mouseY >= y && mouseY < y + rowHeight;
-            boolean actionHovered = hovered && rowAction != null && mouseX >= getX() + width - actionWidth;
-            rowRenderer.render(g, new UIBounds(getX() + 1, y, width - 2, rowHeight), item,
+            boolean hovered = mouseX >= getX() && mouseX < rowRight && mouseY >= y && mouseY < y + rowHeight;
+            boolean actionHovered = hovered && rowAction != null && mouseX >= rowRight + 1 - actionWidth;
+            rowRenderer.render(g, new UIBounds(getX() + 1, y, rowRight - getX() - 1, rowHeight), item,
                     new RowState(selectedKeys.contains(keyFunction.apply(item)), playing.test(item), hovered,
                             isFocused() && index == focusedIndex, actionHovered));
         }
         g.disableScissor();
-        renderScrollbar(g, items.size());
+        scrollBar.extractRenderState(g);
     }
 
     private RowRenderer<T> defaultRenderer(Function<T, Component> text) {
@@ -157,30 +166,51 @@ public final class UIVirtualList<T, K> extends AbstractWidget {
         };
     }
 
-    private void renderScrollbar(GuiGraphicsExtractor g, int itemCount) {
-        int content = itemCount * rowHeight;
-        if (content <= height) return;
-        int trackX = getX() + width - 3;
-        int thumbHeight = Math.max(12, height * height / content);
-        int thumbY = getY() + (int) ((height - thumbHeight) * (scrollOffset / (double) maxScroll(itemCount)));
-        g.fill(trackX, getY() + 1, trackX + 2, getY() + height - 1, theme.colors().border());
-        g.fill(trackX, thumbY, trackX + 2, thumbY + thumbHeight, theme.colors().textMuted());
+    private void updateScrollBar(int itemCount) {
+        scrollBarMaxScroll = maxScroll(itemCount);
+        scrollOffset = Math.max(0, Math.min(scrollOffset, scrollBarMaxScroll));
+        int barWidth = Math.min(ScrollBarWidget.DEFAULT_WIDTH, width - 2);
+        scrollBar.setRectangle(barWidth, height - 2, getRight() - 1 - barWidth, getY() + 1);
+        scrollBar.setVisible(scrollBarMaxScroll > 0 && barWidth > 0 && height > 3);
+    }
+
+    private int rowRight() {
+        return scrollBar.isVisible() ? scrollBar.getX() : getRight() - 1;
     }
 
     @Override
     public void onClick(MouseButtonEvent event, boolean doubleClick) {
         List<T> items = visibleItems();
+        updateScrollBar(items.size());
+        scrollBar.cancelDrag();
+        if (scrollBar.mouseClicked(event, doubleClick)) return;
         int index = (int) ((event.y() - getY() + scrollOffset) / rowHeight);
         if (index < 0 || index >= items.size()) return;
         T item = items.get(index);
         focusedIndex = index;
         setFocused(true);
-        if (rowAction != null && event.x() >= getX() + width - actionWidth) {
+        if (rowAction != null && event.x() >= rowRight() + 1 - actionWidth) {
             rowAction.accept(item, event.button());
             return;
         }
         select(item);
         if (doubleClick) onActivate.accept(item);
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (!isActive()) {
+            scrollBar.cancelDrag();
+            return false;
+        }
+        if (!scrollBar.isDragging()) return false;
+        updateScrollBar(visibleItems().size());
+        return scrollBar.mouseDragged(event, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        return scrollBar.mouseReleased(event);
     }
 
     @Override
